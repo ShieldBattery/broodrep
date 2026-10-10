@@ -1,3 +1,2 @@
-onlyBuiltDependencies:
-  - '@swc/core'
-  - esbuild
+# Vite's native dependencies ship prebuilt binaries and need no install scripts.
+allowBuilds: {}

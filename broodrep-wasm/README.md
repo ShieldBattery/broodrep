@@ -8,6 +8,8 @@ WebAssembly bindings for the [broodrep](../broodrep/) StarCraft replay parser li
 pnpm install @shieldbattery/broodrep
 ```
 
+TypeScript consumers need TypeScript 5.2 or newer for the generated disposal method declarations.
+
 ## Usage
 
 ### Browser
@@ -452,13 +454,23 @@ try {
 
 ## Building
 
+Use Node.js 22.12 or newer and the pnpm version pinned in `package.json`. Run these commands from
+`broodrep-wasm/`:
+
 ```bash
 # Install wasm-pack if not already installed
-cargo install wasm-pack
+cargo install wasm-pack --version 0.15.0 --locked
+
+# Install the demo's build dependencies
+pnpm install --frozen-lockfile
 
 # Build
 pnpm run build
 ```
+
+The package builds separate Node.js and browser targets with wasm-pack. The browser target uses
+explicit async initialization (`await init()`), so the Vite demo needs no WASM or top-level-await
+plugins.
 
 The default feature set installs richer panic messages. Production builds that do not need the
 panic hook can omit it (currently saving about 2.7 KiB from the optimized uncompressed module):
@@ -472,6 +484,12 @@ wasm-pack build --target web -- --no-default-features
 ```bash
 # Run WASM tests in nodejs
 pnpm test
+
+# Check ES module and CommonJS package imports after building
+pnpm run test:package
+
+# Type-check the generated browser and Node declarations
+pnpm run test:types
 ```
 
 ## Examples
@@ -488,6 +506,8 @@ For the web version, run:
 ```bash
 pnpm run dev
 ```
+
+To build the demo for static hosting in `examples/dist/`, run `pnpm run build:demo`.
 
 ## Error Handling
 

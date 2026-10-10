@@ -1,7 +1,7 @@
 use js_sys::Uint8Array;
 use serde::{Deserialize, Serialize};
 use std::{io::Cursor, ops::Range};
-use tsify::Tsify;
+use tsify::{Ts, Tsify};
 use uuid::Uuid;
 use wasm_bindgen::prelude::*;
 
@@ -23,7 +23,6 @@ extern "C" {
 /// resource usage.
 #[derive(Clone, Debug, Default, Tsify, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[tsify(from_wasm_abi)]
 pub struct DecompressionConfig {
     /// Maximum bytes to decompress in total (default: 100MB)
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -52,7 +51,6 @@ impl From<DecompressionConfig> for broodrep::DecompressionConfig {
 /// data. The limits apply to parsing in WASM before any command data is exposed to JavaScript.
 #[derive(Clone, Debug, Default, Tsify, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[tsify(from_wasm_abi)]
 pub struct CommandParseConfig {
     /// Maximum commands to parse (default: 250,000).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -81,7 +79,6 @@ impl From<CommandParseConfig> for broodrep::CommandParseConfig {
 /// kind, so queries do not need to account for replay-format-specific type IDs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Tsify, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[tsify(into_wasm_abi, from_wasm_abi)]
 pub enum CommandKind {
     Select,
     SelectAdd,
@@ -139,7 +136,6 @@ pub enum CommandKind {
 /// A broad, mutually exclusive command category used by command queries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Tsify, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[tsify(into_wasm_abi, from_wasm_abi)]
 pub enum CommandCategory {
     Selection,
     Order,
@@ -161,7 +157,6 @@ pub enum CommandCategory {
 /// match at least one included kind or category. Exclusions are then applied and always win.
 #[derive(Clone, Debug, Default, Tsify, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[tsify(from_wasm_abi)]
 pub struct CommandQuery {
     /// Network player IDs to include, matching [`Player::network_id`] rather than slot IDs. A
     /// present but empty list matches no commands.
@@ -204,7 +199,6 @@ pub struct CommandQuery {
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Tsify, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-#[tsify(into_wasm_abi)]
 pub enum ReplayFormat {
     Legacy,
     Modern,
@@ -223,7 +217,6 @@ impl From<broodrep::ReplayFormat> for ReplayFormat {
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Tsify, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[tsify(into_wasm_abi)]
 pub enum Engine {
     StarCraft,
     BroodWar,
@@ -242,7 +235,6 @@ impl From<broodrep::Engine> for Engine {
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Tsify, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[tsify(into_wasm_abi)]
 pub enum GameSpeed {
     Slowest,
     Slower,
@@ -269,7 +261,6 @@ impl From<broodrep::GameSpeed> for GameSpeed {
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Tsify, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[tsify(into_wasm_abi)]
 pub enum GameType {
     None,
     Melee,
@@ -312,7 +303,6 @@ impl From<broodrep::GameType> for GameType {
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Tsify, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[tsify(into_wasm_abi)]
 pub enum PlayerType {
     Inactive,
     Computer,
@@ -342,7 +332,6 @@ impl From<broodrep::PlayerType> for PlayerType {
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Tsify, Serialize, Deserialize)]
-#[tsify(into_wasm_abi)]
 pub enum Race {
     #[serde(rename = "z")]
     Zerg,
@@ -368,7 +357,6 @@ impl From<broodrep::Race> for Race {
 /// A player in the replay.
 #[derive(Clone, Debug, Tsify, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[tsify(into_wasm_abi)]
 pub struct Player {
     /// ID of the map slot the player was placed in (post-randomization, if applicable).
     pub slot_id: u16,
@@ -401,7 +389,6 @@ impl From<broodrep::Player> for Player {
 
 #[derive(Clone, Debug, Tsify, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[tsify(into_wasm_abi)]
 pub struct ReplayHeader {
     pub engine: Engine,
     pub frames: u32,
@@ -438,7 +425,6 @@ impl From<broodrep::ReplayHeader> for ReplayHeader {
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Tsify, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[tsify(from_wasm_abi, into_wasm_abi)]
 pub enum ReplaySection {
     /// Header containing basic game information and player slots
     Header,
@@ -482,7 +468,6 @@ impl From<ReplaySection> for broodrep::ReplaySection {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Tsify, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[tsify(into_wasm_abi)]
 pub struct ShieldBatteryData {
     pub starcraft_exe_build: u32,
     pub shieldbattery_version: String,
@@ -512,7 +497,6 @@ impl From<broodrep::ShieldBatteryData> for ShieldBatteryData {
 /// A replay command with its frame number, player, and command data.
 #[derive(Clone, Debug, Tsify, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[tsify(into_wasm_abi)]
 pub struct ReplayCommand {
     pub frame: u32,
     /// Network player ID matching [`Player::network_id`], not [`Player::slot_id`].
@@ -523,7 +507,6 @@ pub struct ReplayCommand {
 /// The data for a specific command type.
 #[derive(Clone, Debug, Tsify, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
-#[tsify(into_wasm_abi)]
 pub enum CommandData {
     #[serde(rename_all = "camelCase")]
     Select {
@@ -914,7 +897,11 @@ impl ParsedCommands {
     /// Calculates raw actions-per-minute from the retained commands without creating JavaScript
     /// command objects.
     #[wasm_bindgen(js_name = getPlayerApm)]
-    pub fn get_player_apm(&self) -> PlayerApmSummary {
+    pub fn get_player_apm(&self) -> Result<Ts<PlayerApmSummary>, JsValue> {
+        to_ts(&self.player_apm())
+    }
+
+    fn player_apm(&self) -> PlayerApmSummary {
         player_apm_summary(
             self.frames,
             self.duration_minutes,
@@ -960,7 +947,6 @@ impl RawSection {
 /// The count for one raw command type ID.
 #[derive(Clone, Debug, Tsify, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[tsify(into_wasm_abi)]
 pub struct CommandTypeCount {
     /// Raw command type ID from the replay stream.
     pub type_id: u8,
@@ -973,7 +959,6 @@ pub struct CommandTypeCount {
 /// `counts` is ordered by ascending numeric `typeId` and omits command types that do not occur.
 #[derive(Clone, Debug, Tsify, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[tsify(into_wasm_abi)]
 pub struct CommandSummary {
     /// Total number of commands in the command section.
     pub total: u32,
@@ -984,7 +969,6 @@ pub struct CommandSummary {
 /// Raw actions-per-minute for one replay player ID.
 #[derive(Clone, Debug, Tsify, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[tsify(into_wasm_abi)]
 pub struct PlayerApm {
     /// Network player ID matching [`Player::network_id`], not [`Player::slot_id`].
     pub player_id: u8,
@@ -995,7 +979,6 @@ pub struct PlayerApm {
 /// Per-player raw APM calculated over the replay's complete duration.
 #[derive(Clone, Debug, Tsify, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[tsify(into_wasm_abi)]
 pub struct PlayerApmSummary {
     pub frames: u32,
     pub duration_minutes: f64,
@@ -1008,7 +991,6 @@ pub struct PlayerApmSummary {
 /// and should release the original replay byte buffer immediately.
 #[derive(Clone, Debug, Tsify, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[tsify(into_wasm_abi)]
 pub struct ReplayMetadata {
     pub format: ReplayFormat,
     pub header: ReplayHeader,
@@ -1265,6 +1247,21 @@ fn error(message: &'static str) -> JsValue {
     JsValue::from_str(message)
 }
 
+fn to_ts<T: Tsify + Serialize>(value: &T) -> Result<Ts<T>, JsValue> {
+    value
+        .into_ts()
+        .map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
+fn from_ts<T: Tsify + serde::de::DeserializeOwned>(value: Ts<T>) -> Result<T, JsValue>
+where
+    T::JsType: Clone,
+{
+    value
+        .to_rust()
+        .map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
 fn command_query_from_js(value: CommandQueryInput) -> Result<CommandQuery, JsValue> {
     serde_wasm_bindgen::from_value(value.into())
         .map_err(|error| JsValue::from_str(&format!("invalid command query: {error}")))
@@ -1361,9 +1358,9 @@ fn duration_minutes(replay: &broodrep::Replay<Cursor<Vec<u8>>>) -> f64 {
 #[wasm_bindgen]
 pub struct Replay {
     replay: broodrep::Replay<Cursor<Vec<u8>>>,
-    #[wasm_bindgen(readonly)]
+    #[wasm_bindgen(skip)]
     pub format: ReplayFormat,
-    #[wasm_bindgen(readonly, getter_with_clone)]
+    #[wasm_bindgen(skip)]
     pub header: ReplayHeader,
 }
 
@@ -1378,25 +1375,47 @@ impl Replay {
         }
     }
 
+    #[wasm_bindgen(getter)]
+    pub fn format(&self) -> Result<Ts<ReplayFormat>, JsValue> {
+        to_ts(&self.format)
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn header(&self) -> Result<Ts<ReplayHeader>, JsValue> {
+        to_ts(&self.header)
+    }
+
     #[wasm_bindgen(js_name = hostPlayer)]
-    pub fn host_player(&self) -> Option<Player> {
-        self.replay.host_player().cloned().map(Into::into)
+    pub fn host_player(&self) -> Result<Option<Ts<Player>>, JsValue> {
+        self.replay
+            .host_player()
+            .cloned()
+            .map(|player| to_ts(&Player::from(player)))
+            .transpose()
     }
 
-    pub fn players(&self) -> Vec<Player> {
-        self.replay.players().cloned().map(Into::into).collect()
+    pub fn players(&self) -> Result<Vec<Ts<Player>>, JsValue> {
+        self.replay
+            .players()
+            .cloned()
+            .map(|player| to_ts(&Player::from(player)))
+            .collect()
     }
 
-    pub fn observers(&self) -> Vec<Player> {
-        self.replay.observers().cloned().map(Into::into).collect()
+    pub fn observers(&self) -> Result<Vec<Ts<Player>>, JsValue> {
+        self.replay
+            .observers()
+            .cloned()
+            .map(|player| to_ts(&Player::from(player)))
+            .collect()
     }
 
-    pub fn slots(&self) -> Vec<Player> {
+    pub fn slots(&self) -> Result<Vec<Ts<Player>>, JsValue> {
         self.replay
             .slots()
             .iter()
             .cloned()
-            .map(Into::into)
+            .map(|player| to_ts(&Player::from(player)))
             .collect()
     }
 
@@ -1470,6 +1489,16 @@ impl Replay {
     pub fn get_command_summary(
         &mut self,
         options: Option<CommandParseConfigInput>,
+    ) -> Result<Option<Ts<CommandSummary>>, JsValue> {
+        self.command_summary(options)?
+            .as_ref()
+            .map(to_ts)
+            .transpose()
+    }
+
+    fn command_summary(
+        &mut self,
+        options: Option<CommandParseConfigInput>,
     ) -> Result<Option<CommandSummary>, JsValue> {
         let mut total = 0usize;
         let mut counts = [0usize; 256];
@@ -1499,6 +1528,13 @@ impl Replay {
     pub fn get_player_apm(
         &mut self,
         options: Option<CommandParseConfigInput>,
+    ) -> Result<Option<Ts<PlayerApmSummary>>, JsValue> {
+        self.player_apm(options)?.as_ref().map(to_ts).transpose()
+    }
+
+    fn player_apm(
+        &mut self,
+        options: Option<CommandParseConfigInput>,
     ) -> Result<Option<PlayerApmSummary>, JsValue> {
         let frames = self.replay.frames();
         let duration_minutes = duration_minutes(&self.replay);
@@ -1523,8 +1559,12 @@ impl Replay {
     #[wasm_bindgen(js_name = loadRawSection)]
     pub fn load_raw_section(
         &mut self,
-        section: ReplaySection,
+        section: Ts<ReplaySection>,
     ) -> Result<Option<RawSection>, JsValue> {
+        self.raw_section(from_ts(section)?)
+    }
+
+    fn raw_section(&mut self, section: ReplaySection) -> Result<Option<RawSection>, JsValue> {
         self.replay
             .read_raw_section(section.into())
             .map(|bytes| bytes.map(|bytes| RawSection { bytes }))
@@ -1548,7 +1588,11 @@ impl Replay {
     /// Returns the raw bytes of a given replay section, or `undefined` if not present in the replay
     /// file. The bytes will be decompressed if it is a section with known compression.
     #[wasm_bindgen(js_name = getRawSection)]
-    pub fn get_raw_section(&mut self, section: ReplaySection) -> Result<Option<Vec<u8>>, JsValue> {
+    pub fn get_raw_section(
+        &mut self,
+        section: Ts<ReplaySection>,
+    ) -> Result<Option<Vec<u8>>, JsValue> {
+        let section = from_ts(section)?;
         self.replay
             .get_raw_section(section.into())
             .map_err(|e| JsValue::from_str(&e.to_string()))
@@ -1566,12 +1610,12 @@ impl Replay {
 
     /// Returns the parsed ShieldBattery section, or `undefined` if not present in the replay.
     #[wasm_bindgen(js_name = getShieldBatterySection)]
-    pub fn get_shieldbattery_section(&mut self) -> Result<Option<ShieldBatteryData>, JsValue> {
-        Ok(self
-            .replay
+    pub fn get_shieldbattery_section(&mut self) -> Result<Option<Ts<ShieldBatteryData>>, JsValue> {
+        self.replay
             .get_shieldbattery_section()
             .map_err(|e| JsValue::from_str(&e.to_string()))?
-            .map(Into::into))
+            .map(|data| to_ts(&ShieldBatteryData::from(data)))
+            .transpose()
     }
 
     /// Returns the parsed commands from the replay, or `undefined` if the commands section is not
@@ -1609,8 +1653,9 @@ impl Replay {
 #[wasm_bindgen(js_name = parseReplay)]
 pub fn parse_replay(
     data: Uint8Array,
-    options: Option<DecompressionConfig>,
+    options: Option<Ts<DecompressionConfig>>,
 ) -> Result<Replay, JsValue> {
+    let options = options.map(from_ts).transpose()?;
     parse_replay_from_data(data, options).map(Replay::new)
 }
 
@@ -1621,10 +1666,11 @@ pub fn parse_replay(
 #[wasm_bindgen(js_name = parseReplayMetadata)]
 pub fn parse_replay_metadata(
     data: Uint8Array,
-    options: Option<DecompressionConfig>,
-) -> Result<ReplayMetadata, JsValue> {
+    options: Option<Ts<DecompressionConfig>>,
+) -> Result<Ts<ReplayMetadata>, JsValue> {
+    let options = options.map(from_ts).transpose()?;
     let replay = parse_replay_from_data(data, options)?;
-    Ok(ReplayMetadata {
+    to_ts(&ReplayMetadata {
         format: replay.format.into(),
         header: replay.header.clone().into(),
         slots: replay.slots().iter().cloned().map(Into::into).collect(),
@@ -1699,6 +1745,61 @@ mod tests {
             commands.free();
             return threw && Array.isArray(valid);
         }
+
+        export function malformedSectionsDoNotPoison(replay) {
+            let threw = 0;
+            for (const method of ['getRawSection', 'loadRawSection']) {
+                for (const section of ['bogus', 5, null]) {
+                    try {
+                        replay[method](section);
+                    } catch (error) {
+                        if (typeof error === 'string') ++threw;
+                    }
+                }
+            }
+            const bytes = replay.getRawSection('commands');
+            const retained = replay.loadRawSection('commands');
+            const valid = bytes instanceof Uint8Array && retained.length === bytes.length;
+            retained.free();
+            replay.free();
+            return threw === 6 && valid;
+        }
+
+        export function malformedOptionsDoNotPoison(parse) {
+            let threw = 0;
+            for (let i = 0; i < 20; ++i) {
+                for (const options of [5, { maxDecompressedSize: 'bogus' }]) {
+                    try {
+                        parse(options);
+                    } catch (error) {
+                        if (typeof error === 'string') ++threw;
+                    }
+                }
+            }
+            const replay = parse({ maxDecompressedSize: 200 * 1024 * 1024 });
+            const valid = replay.header.frames === 894;
+            replay.free();
+            return threw === 40 && valid;
+        }
+
+        export function publicReplayShape(replay) {
+            const retained = replay.loadCommands();
+            const summary = replay.getCommandSummary();
+            const apm = replay.getPlayerApm();
+            const headerProperty = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(replay), 'header');
+            const formatProperty = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(replay), 'format');
+            const valid = replay.format === 'legacy' && replay.header.frames === 894
+                && headerProperty.get && !headerProperty.set && formatProperty.get && !formatProperty.set
+                && Array.isArray(replay.players()) && Array.isArray(replay.observers())
+                && Array.isArray(replay.slots()) && Array.isArray(replay.getCommands())
+                && Array.isArray(summary.counts) && typeof summary.total === 'number'
+                && Array.isArray(apm.players) && Array.isArray(retained.getPlayerApm().players)
+                && replay.getShieldBatterySection() === undefined
+                && replay.getRawCustomSection(0x01020304) === undefined;
+            retained.free();
+            replay.free();
+            return !!valid;
+        }
     "#)]
     extern "C" {
         #[wasm_bindgen(js_name = malformedReplayQueryDoesNotPoison)]
@@ -1706,6 +1807,15 @@ mod tests {
 
         #[wasm_bindgen(js_name = malformedRetainedQueryDoesNotPoison)]
         fn malformed_retained_query_does_not_poison(commands: JsValue) -> bool;
+
+        #[wasm_bindgen(js_name = malformedSectionsDoNotPoison)]
+        fn malformed_sections_do_not_poison(replay: JsValue) -> bool;
+
+        #[wasm_bindgen(js_name = malformedOptionsDoNotPoison)]
+        fn malformed_options_do_not_poison(parse: &js_sys::Function) -> bool;
+
+        #[wasm_bindgen(js_name = publicReplayShape)]
+        fn public_replay_shape(replay: JsValue) -> bool;
     }
 
     const LEGACY_REPLAY: &[u8] = include_bytes!("../../broodrep/testdata/things.rep");
@@ -1749,11 +1859,41 @@ mod tests {
         let data = Uint8Array::from(SB_DATA_REPLAY);
         let mut replay = parse_replay(data, None).unwrap();
 
-        let sb = replay.get_shieldbattery_section().unwrap().unwrap();
+        let sb = replay
+            .get_shieldbattery_section()
+            .unwrap()
+            .unwrap()
+            .to_rust()
+            .unwrap();
         // The UUID string must be in RFC-4122 order, exactly as ShieldBattery wrote it
         assert_eq!(
             sb.game_id.to_string(),
             "019878ca-6a88-7ebb-9b93-20d6e6bd892a"
+        );
+    }
+
+    #[wasm_bindgen_test]
+    fn test_shieldbattery_v2_mask_is_an_unsigned_js_number() {
+        let mut section = vec![0u8; 0x5c];
+        section[..2].copy_from_slice(&2u16.to_le_bytes());
+        section[0x56..0x58].copy_from_slice(&7u16.to_le_bytes());
+        section[0x58..0x5c].copy_from_slice(&0x8000_0001u32.to_le_bytes());
+        let data = broodrep::shieldbattery::parse_shieldbattery_section(&section).unwrap();
+        let js = to_ts(&ShieldBatteryData::from(data)).unwrap().js_value();
+        assert_eq!(
+            js_sys::Reflect::get(&js, &JsValue::from_str("disabledLogicFixes"))
+                .unwrap()
+                .as_f64(),
+            Some(2_147_483_649.0)
+        );
+
+        section[..2].copy_from_slice(&1u16.to_le_bytes());
+        let old = broodrep::shieldbattery::parse_shieldbattery_section(&section[..0x58]).unwrap();
+        let old_js = to_ts(&ShieldBatteryData::from(old)).unwrap().js_value();
+        assert!(
+            js_sys::Reflect::get(&old_js, &JsValue::from_str("disabledLogicFixes"))
+                .unwrap()
+                .is_undefined()
         );
     }
 
@@ -1767,10 +1907,14 @@ mod tests {
         let sb = replay.get_shieldbattery_section().unwrap();
         assert!(sb.is_some());
 
-        let names = replay.get_raw_section(ReplaySection::PlayerNames).unwrap();
+        let names = replay
+            .get_raw_section(to_ts(&ReplaySection::PlayerNames).unwrap())
+            .unwrap();
         assert!(names.is_some_and(|n| !n.is_empty()));
 
-        let commands = replay.get_raw_section(ReplaySection::Commands).unwrap();
+        let commands = replay
+            .get_raw_section(to_ts(&ReplaySection::Commands).unwrap())
+            .unwrap();
         assert_eq!(commands, Some(vec![]));
     }
 
@@ -1796,7 +1940,7 @@ mod tests {
             max_compression_ratio: Some(1000.0),            // Allow higher compression ratios
         };
 
-        let result = parse_replay(data, Some(options));
+        let result = parse_replay(data, Some(to_ts(&options).unwrap()));
         assert!(result.is_ok());
 
         let replay = result.unwrap();
@@ -1822,11 +1966,11 @@ mod tests {
         assert!(range_error.is_instance_of::<js_sys::RangeError>());
 
         let raw = replay
-            .load_raw_section(ReplaySection::Commands)
+            .raw_section(ReplaySection::Commands)
             .unwrap()
             .unwrap();
         let full = replay
-            .get_raw_section(ReplaySection::Commands)
+            .get_raw_section(to_ts(&ReplaySection::Commands).unwrap())
             .unwrap()
             .unwrap();
         let copied = raw.copy_range(0.0, 4.0).unwrap();
@@ -1884,8 +2028,8 @@ mod tests {
             js_sys::Array::from(&retained_filtered).length()
         );
 
-        let streamed_apm = replay.get_player_apm(None).unwrap().unwrap();
-        let retained_apm = retained.get_player_apm();
+        let streamed_apm = replay.player_apm(None).unwrap().unwrap();
+        let retained_apm = retained.player_apm();
         assert_eq!(streamed_apm.frames, retained_apm.frames);
         assert_eq!(streamed_apm.players.len(), retained_apm.players.len());
         assert!(streamed_apm.players.iter().all(|player| player.apm > 0.0));
@@ -1901,6 +2045,47 @@ mod tests {
         let mut replay = parse_replay(data, None).unwrap();
         let commands = replay.load_commands(None).unwrap().unwrap();
         assert!(malformed_retained_query_does_not_poison(commands.into()));
+    }
+
+    #[wasm_bindgen_test]
+    fn test_malformed_sections_do_not_poison_owner_borrows() {
+        let replay = parse_replay(Uint8Array::from(LEGACY_REPLAY), None).unwrap();
+        assert!(malformed_sections_do_not_poison(replay.into()));
+    }
+
+    #[wasm_bindgen_test]
+    fn test_malformed_decompression_options_remain_recoverable() {
+        let parse = Closure::wrap(Box::new(|options: JsValue| -> Result<JsValue, JsValue> {
+            parse_replay(
+                Uint8Array::from(LEGACY_REPLAY),
+                Some(Ts::new_unchecked(options)),
+            )
+            .map(Into::into)
+        })
+            as Box<dyn FnMut(JsValue) -> Result<JsValue, JsValue>>);
+        assert!(malformed_options_do_not_poison(
+            parse.as_ref().unchecked_ref()
+        ));
+
+        let invalid = JsValue::from_str("bogus");
+        assert!(
+            parse_replay_metadata(
+                Uint8Array::from(LEGACY_REPLAY),
+                Some(Ts::new_unchecked(invalid)),
+            )
+            .is_err()
+        );
+        let metadata = parse_replay_metadata(Uint8Array::from(LEGACY_REPLAY), None)
+            .unwrap()
+            .to_rust()
+            .unwrap();
+        assert_eq!(metadata.header.frames, 894);
+    }
+
+    #[wasm_bindgen_test]
+    fn test_public_js_shape_survives_tsify_migration() {
+        let replay = parse_replay(Uint8Array::from(LEGACY_REPLAY), None).unwrap();
+        assert!(public_replay_shape(replay.into()));
     }
 
     #[test]
@@ -2071,12 +2256,8 @@ mod tests {
     fn long_fixture_streamed_and_retained_apm_match_exact_action_counts() {
         let core_replay = broodrep::Replay::new(Cursor::new(LONG_HUNTERS_REPLAY.to_vec())).unwrap();
         let mut replay = Replay::new(core_replay);
-        let streamed = replay.get_player_apm(None).unwrap().unwrap();
-        let retained = replay
-            .load_commands(None)
-            .unwrap()
-            .unwrap()
-            .get_player_apm();
+        let streamed = replay.player_apm(None).unwrap().unwrap();
+        let retained = replay.load_commands(None).unwrap().unwrap().player_apm();
         let expected = [4_059, 2_149, 3_054, 9_949, 8_486, 8_361];
 
         assert_eq!(streamed.frames, 56_209);
@@ -2119,11 +2300,11 @@ mod tests {
         let core_replay = broodrep::Replay::new(Cursor::new(LEGACY_REPLAY.to_vec())).unwrap();
         let mut replay = Replay::new(core_replay);
 
-        let summary = replay.get_command_summary(None).unwrap().unwrap();
+        let summary = replay.command_summary(None).unwrap().unwrap();
         assert!(summary.total > 0);
         assert_eq!(
             summary.total,
-            summary.counts.iter().map(|count| count.count).sum()
+            summary.counts.iter().map(|count| count.count).sum::<u32>()
         );
         assert!(
             summary
@@ -2143,7 +2324,7 @@ mod tests {
         assert!(commands.length() > 0);
 
         let section = replay
-            .load_raw_section(ReplaySection::Commands)
+            .raw_section(ReplaySection::Commands)
             .unwrap()
             .unwrap();
         assert!(!section.is_empty());

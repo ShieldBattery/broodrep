@@ -89,6 +89,9 @@ jobs:
   wasm:
     name: WASM
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: ['22.12.0', '24']
     steps:
     - uses: actions/checkout@v4
       with:
@@ -100,11 +103,14 @@ jobs:
     - name: Install Node.js
       uses: actions/setup-node@v4
       with:
-        node-version: '20'
+        node-version: ${{ matrix.node }}
     - name: Install pnpm
       uses: pnpm/action-setup@v4
       with:
-        version: 8
+        package_json_file: broodrep-wasm/package.json
+    - name: Install JavaScript dependencies
+      working-directory: broodrep-wasm
+      run: pnpm install --frozen-lockfile
     - name: Cache cargo registry
       uses: actions/cache@v4
       with:
@@ -115,13 +121,19 @@ jobs:
           target
         key: ${{ runner.os }}-wasm-${{ hashFiles('**/Cargo.lock') }}
     - name: Install wasm-pack
-      run: |
-        if ! command -v wasm-pack &> /dev/null; then
-          cargo install wasm-pack --locked
-        fi
+      run: cargo install wasm-pack --version 0.15.0 --locked
     - name: Build WASM package
       working-directory: broodrep-wasm
       run: pnpm run build
     - name: Test WASM package
       working-directory: broodrep-wasm
       run: pnpm run test
+    - name: Test package entry points
+      working-directory: broodrep-wasm
+      run: pnpm run test:package
+    - name: Check generated TypeScript declarations
+      working-directory: broodrep-wasm
+      run: pnpm run test:types
+    - name: Build browser demo
+      working-directory: broodrep-wasm
+      run: pnpm run build:demo

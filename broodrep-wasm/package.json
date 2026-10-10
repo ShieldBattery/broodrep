@@ -25,17 +25,20 @@
     "LICENSE-MIT"
   ],
   "scripts": {
-    "build": "pnpm run build:node && pnpm run build:web ",
-    "build:node": "wasm-pack build --target nodejs --out-dir pkg-node && node -e \"require('node:fs').rmSync('pkg-node/package.json', { force: true })\"",
-    "build:web": "wasm-pack build --target web && node -e \"require('node:fs').rmSync('pkg/package.json', { force: true })\"",
+    "build": "pnpm run build:node && pnpm run build:web",
+    "build:node": "wasm-pack build --target nodejs --out-dir pkg-node && node scripts/finalize-package.mjs pkg-node",
+    "build:web": "wasm-pack build --target web && node scripts/finalize-package.mjs pkg",
+    "build:demo": "pnpm run build:web && vite build",
     "check:versions": "node scripts/check-versions.mjs",
     "clean": "node -e \"require('node:fs').rmSync('pkg', { recursive: true, force: true }); require('node:fs').rmSync('pkg-node', { recursive: true, force: true })\"",
     "bench": "pnpm run build:node && node --expose-gc benchmarks/node.mjs",
     "dev": "pnpm run build:web && vite",
     "example": "pnpm run build:node && node examples/usage.mjs",
-    "prepublishOnly": "pnpm run check:versions && pnpm run clean && pnpm run build && pnpm run test:wasm",
+    "prepublishOnly": "pnpm run check:versions && pnpm run clean && pnpm run build && pnpm run test:wasm && pnpm run test:package && pnpm run test:types",
     "test": "pnpm run check:versions && pnpm run test:wasm",
-    "test:wasm": "wasm-pack test --node"
+    "test:wasm": "wasm-pack test --node",
+    "test:package": "node --test scripts/package.test.mjs",
+    "test:types": "tsc --noEmit --strict --target ES2022 --module NodeNext --moduleResolution NodeNext pkg/broodrep_wasm.d.ts pkg-node/broodrep_wasm.d.ts"
   },
   "repository": {
     "type": "git",
@@ -49,10 +52,9 @@
     "webassembly"
   ],
   "license": "MIT OR Apache-2.0",
-  "packageManager": "pnpm@10.16.1+sha512.0e155aa2629db8672b49e8475da6226aa4bdea85fdcdfdc15350874946d4f3c91faaf64cbdc4a5d1ab8002f473d5c3fcedcd197989cf0390f9badd3c04678706",
+  "packageManager": "pnpm@12.10.1+sha512.ba40a37eb1a370d60fea8c4cf1d364c13bcccef518e98ad2bcee954f539d38da37458e58261a3fa55e06523450ea0ffff9f497b135be41f2c15c1642bacace6c",
   "devDependencies": {
-    "vite": "^7.1.5",
-    "vite-plugin-top-level-await": "^1.6.0",
-    "vite-plugin-wasm": "^3.5.0"
+    "typescript": "7.0.2",
+    "vite": "^8.3.4"
   }
 }
