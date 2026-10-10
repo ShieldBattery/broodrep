@@ -22,9 +22,9 @@ fuzz_target!(|data: &[u8]| {
     exercise_replay(&mut replay);
 });
 
-/// Touches every public accessor and lazily-read section, discarding results. Only the header is
-/// parsed eagerly, so a successful [Replay::new_with_decompression_config] proves nothing about
-/// the other sections -- they are only exercised by actually requesting them.
+/// Touches every public accessor and lazily-read section, discarding results. The header and
+/// optional extended names are parsed eagerly; the other sections are only exercised by actually
+/// requesting them.
 fn exercise_replay(replay: &mut Replay<Cursor<&[u8]>>) {
     let _ = replay.format();
     let _ = replay.engine();

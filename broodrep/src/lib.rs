@@ -37,8 +37,8 @@ pub enum BroodrepError {
     CommandParse(#[from] commands::CommandParseError),
 }
 
-/// A StarCraft replay, parsed from a [Read] implementation. Only the header will be parsed eagerly,
-/// all other sections are processed/parsed on demand.
+/// A StarCraft replay, parsed from a [Read] implementation. The header and optional modern player
+/// names are parsed eagerly; commands and map data are processed/parsed on demand.
 pub struct Replay<R: Read + Seek> {
     inner: R,
     decompression_config: DecompressionConfig,
@@ -55,16 +55,17 @@ pub struct Replay<R: Read + Seek> {
     /// Uncompressed sizes for dynamically-sized sections, as declared by the size specifier
     /// section preceding them. Needed to tell raw chunks apart from compressed ones when reading.
     declared_sizes: HashMap<ReplaySection, u32>,
-    /// Deferred legacy-section walk when it is not needed to locate modern sections. Legacy
-    /// replays have no modern sections, while 1.21+ replays provide their offset directly, so
-    /// header-only users of either format do not need to scan every legacy chunk up front.
+    /// Deferred section walk for legacy replays, which have no extended player names or modern
+    /// sections. Modern replays walk chunk headers eagerly to locate extended player names, but
+    /// skip command and map payloads without reading or decompressing them.
     pending_legacy_walk: Option<(u64, u64)>,
     pub format: ReplayFormat,
     pub header: ReplayHeader,
 }
 
 const SIZE_HEADER: usize = 0x279;
-const SIZE_PLAYER_NAMES: usize = 0x300;
+const SIZE_PLAYER_NAME: usize = 96;
+const SIZE_PLAYER_NAMES: usize = 12 * SIZE_PLAYER_NAME;
 const SIZE_SKINS: usize = 0x15e0;
 const SIZE_LIMITS: usize = 0x1c;
 const SIZE_BFIX: usize = 0x08;
@@ -186,7 +187,7 @@ impl<R: Read + Seek> Replay<R> {
             }();
         }
 
-        Ok(Replay {
+        let mut replay = Replay {
             inner: reader,
             decompression_config: config,
             file_len,
@@ -196,7 +197,13 @@ impl<R: Read + Seek> Replay<R> {
             declared_sizes,
             pending_legacy_walk: defer_legacy_walk.then_some((legacy_start, legacy_limit)),
             header: replay_header,
-        })
+        };
+        if format != ReplayFormat::Legacy {
+            // Extended names are optional metadata. Keep the header names if locating or reading
+            // this section fails, just as malformed auxiliary section walks preserve the header.
+            let _ = replay.hydrate_player_names(legacy_limit);
+        }
+        Ok(replay)
     }
 
     pub fn into_inner(self) -> R {
@@ -491,6 +498,69 @@ impl<R: Read + Seek> Replay<R> {
         Ok(())
     }
 
+    fn hydrate_player_names(&mut self, limit: u64) -> Result<(), BroodrepError> {
+        self.ensure_legacy_sections_indexed()?;
+        let Some(&offset) = self.section_offsets.get(&ReplaySection::PlayerNames) else {
+            return Ok(());
+        };
+
+        // This fixed-size section fits in one chunk. Preflight its framing and stored size before
+        // allocating, and bound decompression independently of the caller's general section limit.
+        // The explicit output-size check also respects tighter caller limits for raw chunks.
+        if self.decompression_config.max_decompressed_size < SIZE_PLAYER_NAMES as u64
+            || limit.saturating_sub(offset) < 12
+        {
+            return Ok(());
+        }
+        self.inner.seek(SeekFrom::Start(offset))?;
+        let header = Self::read_section_header(&mut self.inner)?;
+        let stored_size = self.inner.read_u32::<LE>()?;
+        if header.num_chunks != 1
+            || stored_size as usize > MAX_CHUNK_SIZE
+            || u64::from(stored_size) > limit.saturating_sub(offset + 12)
+        {
+            return Ok(());
+        }
+        self.inner.seek(SeekFrom::Start(offset))?;
+        let config = DecompressionConfig {
+            max_decompressed_size: SIZE_PLAYER_NAMES as u64,
+            ..self.decompression_config
+        };
+        let names = Self::read_legacy_section(
+            &mut self.inner,
+            self.format,
+            config,
+            Some(SIZE_PLAYER_NAMES),
+            limit,
+        )?;
+        if names.len() != SIZE_PLAYER_NAMES {
+            return Ok(());
+        }
+
+        // Records follow the header array, not the embedded map-slot or network IDs. Inactive
+        // records may contain stale names; empty or invalid UTF-8 records retain the header name.
+        for (player, name) in self
+            .header
+            .slots
+            .iter_mut()
+            .zip(names.as_chunks::<SIZE_PLAYER_NAME>().0)
+        {
+            if player.player_type == PlayerType::Inactive {
+                continue;
+            }
+            let end = name
+                .iter()
+                .position(|&byte| byte == 0)
+                .unwrap_or(name.len());
+            if let Ok(name) = str::from_utf8(&name[..end])
+                && !name.is_empty()
+            {
+                player.name = name.to_owned();
+            }
+        }
+        Ok(())
+    }
+
     fn walk_legacy_sections(
         reader: &mut R,
         limit: u64,
@@ -517,7 +587,6 @@ impl<R: Read + Seek> Replay<R> {
         // of file. Legacy replays do not contain it at all.
         let pos = reader.stream_position()?;
         if pos < limit {
-            // TODO(tec27): Read this and update header player names as needed.
             Self::skip_legacy_section(reader, limit)?;
             section_offsets.insert(ReplaySection::PlayerNames, pos);
         }
@@ -861,7 +930,7 @@ pub enum ReplaySection {
     Commands,
     /// CHK map data
     MapData,
-    /// Longer strings for player names (that also seem to always be utf-8, so safer to decode)
+    /// Twelve 96-byte UTF-8 player names in header-slot order, applied to modern replay metadata.
     PlayerNames,
     /// Building/unit skin settings for players
     Skins,
@@ -1288,7 +1357,7 @@ impl fmt::Display for Race {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Cursor;
+    use std::io::{Cursor, Write as _};
 
     use super::*;
 
@@ -1307,6 +1376,296 @@ mod tests {
     const LEGACY_UMS_INACTIVE: &[u8] = include_bytes!("../testdata/legacy_ums_inactive.rep");
     const LEGACY_RAW_COMMANDS: &[u8] = include_bytes!("../testdata/legacy_raw_commands.rep");
     const LONG_HUNTERS: &[u8] = include_bytes!("../testdata/long_hunters.rep");
+    const CHINESE_PLAYER_NAMES: &[u8] = include_bytes!("../testdata/chinese_player_names.rep");
+
+    fn raw_section(data: &[u8]) -> Vec<u8> {
+        let mut section = Vec::new();
+        section.extend_from_slice(&0u32.to_le_bytes());
+        section.extend_from_slice(&1u32.to_le_bytes());
+        section.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        section.extend_from_slice(data);
+        section
+    }
+
+    fn synthetic_names_replay(names_section: &[u8]) -> (Vec<u8>, [std::ops::Range<u64>; 2]) {
+        synthetic_names_replay_for_format(names_section, ReplayFormat::Modern121)
+    }
+
+    fn compressed_section(data: &[u8]) -> Vec<u8> {
+        let mut encoder =
+            flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(data).unwrap();
+        raw_section(&encoder.finish().unwrap())
+    }
+
+    fn synthetic_names_replay_for_format(
+        names_section: &[u8],
+        format: ReplayFormat,
+    ) -> (Vec<u8>, [std::ops::Range<u64>; 2]) {
+        let mut source = Replay::new(Cursor::new(SCR_121)).unwrap();
+        let mut header = source
+            .read_raw_section(ReplaySection::Header)
+            .unwrap()
+            .unwrap();
+        // Deliberately make both identifiers disagree with the record's array index.
+        header[0xa1..0xa3].copy_from_slice(&7u16.to_le_bytes());
+        header[0xa1 + 4] = 4;
+        header[0xa1 + 36..0xa3 + 36].copy_from_slice(&2u16.to_le_bytes());
+        header[0xa1 + 36 + 4] = 255;
+        header[0xa1 + 2 * 36 + 8] = PlayerType::Human as u8;
+        header[0xa1 + 2 * 36 + 4] = 128;
+
+        let mut bytes = raw_section(if format == ReplayFormat::Modern121 {
+            b"seRS"
+        } else {
+            b"reRS"
+        });
+        if format == ReplayFormat::Modern121 {
+            bytes.extend_from_slice(&0u32.to_le_bytes());
+            bytes.extend_from_slice(&raw_section(&header));
+        } else {
+            bytes.extend_from_slice(&compressed_section(&header));
+        }
+        let mut payload_ranges = [0..0, 0..0];
+        for (range, payload) in payload_ranges
+            .iter_mut()
+            .zip([b"commands".as_slice(), b"map"])
+        {
+            bytes.extend_from_slice(&raw_section(&(payload.len() as u32).to_le_bytes()));
+            let start = bytes.len() as u64 + 12;
+            bytes.extend_from_slice(&raw_section(payload));
+            *range = start..bytes.len() as u64;
+        }
+        bytes.extend_from_slice(names_section);
+        let modern_start = bytes.len() as u32;
+        if format == ReplayFormat::Modern121 {
+            bytes[16..20].copy_from_slice(&modern_start.to_le_bytes());
+        }
+        bytes.extend_from_slice(b"TEST");
+        bytes.extend_from_slice(&3u32.to_le_bytes());
+        bytes.extend_from_slice(b"yes");
+        (bytes, payload_ranges)
+    }
+
+    fn extended_names(records: &[(usize, &[u8])]) -> Vec<u8> {
+        let mut names = vec![0; SIZE_PLAYER_NAMES];
+        for &(index, name) in records {
+            let start = index * SIZE_PLAYER_NAME;
+            names[start..start + name.len()].copy_from_slice(name);
+        }
+        names
+    }
+
+    #[test]
+    fn chinese_extended_player_names() {
+        let mut replay = Replay::new(Cursor::new(CHINESE_PLAYER_NAMES)).unwrap();
+        assert_eq!(replay.game_title(), "[KK]白匪斩");
+        assert_eq!(replay.map_name(), "\u{4}韩宏 \u{3}平衡种族 \u{7}C1.3");
+        assert_eq!(replay.host_name(), "白匪斩");
+        assert_eq!(replay.host_player().unwrap().name, "白匪斩");
+        assert_eq!(
+            replay
+                .players()
+                .map(|player| player.name.as_str())
+                .collect::<Vec<_>>(),
+            ["123", "66", "电死你", "龙池", "白匪斩", "星际争霸"]
+        );
+        let chats = replay
+            .read_commands()
+            .unwrap()
+            .unwrap()
+            .into_iter()
+            .filter_map(|command| {
+                if let Command::Chat { message, .. } = command.command {
+                    Some(message)
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            chats,
+            [
+                "zhongjian",
+                "da",
+                "去骚扰z",
+                "7点没地堡",
+                "等我口水 坡口",
+                "g",
+                "z"
+            ]
+        );
+    }
+
+    #[test]
+    fn extended_names_use_array_order_and_preserve_fallbacks() {
+        let long_name = "中文玩家".repeat(7);
+        let names = extended_names(&[
+            (0, long_name.as_bytes()),
+            (1, "电脑".as_bytes()),
+            (2, "旁观者".as_bytes()),
+            (3, b"stale inactive name"),
+        ]);
+        let (bytes, _) = synthetic_names_replay(&raw_section(&names));
+        let mut replay = Replay::new(Cursor::new(bytes)).unwrap();
+        assert_eq!(replay.slots()[0].name, long_name);
+        assert_eq!(replay.slots()[0].slot_id, 7);
+        assert_eq!(replay.slots()[0].network_id, 4);
+        assert_eq!(replay.slots()[1].name, "电脑");
+        assert_eq!(replay.observers().next().unwrap().name, "旁观者");
+        assert!(replay.slots()[3].name.is_empty());
+        assert_eq!(ReplaySection::PlayerNames.size_hint(), Some(1152));
+        assert_eq!(
+            replay.read_raw_section(ReplaySection::PlayerNames).unwrap(),
+            Some(names)
+        );
+
+        let names = extended_names(&[(0, b"\xff"), (1, b""), (2, b"observer\0\xff")]);
+        let (bytes, _) = synthetic_names_replay(&raw_section(&names));
+        let replay = Replay::new(Cursor::new(bytes)).unwrap();
+        assert_eq!(replay.slots()[0].name, "u");
+        assert_eq!(replay.slots()[1].name, "Sargas Tribe");
+        assert_eq!(replay.slots()[2].name, "observer");
+    }
+
+    #[test]
+    fn malformed_extended_names_preserve_header_and_modern_sections() {
+        let valid_names = extended_names(&[(0, b"replacement")]);
+        let mut multiple_chunks = raw_section(&valid_names);
+        multiple_chunks[4..8].copy_from_slice(&2u32.to_le_bytes());
+        multiple_chunks.extend_from_slice(&0u32.to_le_bytes());
+        let mut truncated = raw_section(&valid_names);
+        truncated.pop();
+        let cases = [
+            Vec::new(),
+            raw_section(b"not zlib"),
+            raw_section(&vec![0; MAX_CHUNK_SIZE + 1]),
+            multiple_chunks,
+            truncated,
+            raw_section(&[]),
+        ];
+        for names_section in cases {
+            let (bytes, _) = synthetic_names_replay(&names_section);
+            let mut replay = Replay::new(Cursor::new(bytes)).unwrap();
+            assert_eq!(replay.slots()[0].name, "u");
+            assert_eq!(replay.slots()[1].name, "Sargas Tribe");
+            assert_eq!(
+                replay
+                    .read_raw_section(ReplaySection::Custom(*b"TEST"))
+                    .unwrap(),
+                Some(b"yes".to_vec())
+            );
+        }
+    }
+
+    #[test]
+    fn extended_names_obey_fixed_and_caller_decompression_limits() {
+        let names = extended_names(&[(0, b"replacement")]);
+        for section in [raw_section(&names), compressed_section(&names)] {
+            let (bytes, _) = synthetic_names_replay(&section);
+            let config = DecompressionConfig {
+                max_decompressed_size: 800,
+                ..Default::default()
+            };
+            let replay = Replay::new_with_decompression_config(Cursor::new(bytes), config).unwrap();
+            assert_eq!(replay.slots()[0].name, "u");
+        }
+        for length in [SIZE_PLAYER_NAMES - 1, SIZE_PLAYER_NAMES + 1, 1024 * 1024] {
+            let section = compressed_section(&vec![0; length]);
+            let (bytes, _) = synthetic_names_replay(&section);
+            let replay = Replay::new(Cursor::new(bytes)).unwrap();
+            assert_eq!(replay.slots()[0].name, "u");
+        }
+    }
+
+    #[test]
+    fn extended_names_are_loaded_for_both_modern_formats() {
+        let names = extended_names(&[(0, "玩家".as_bytes()), (1, "한국선수".as_bytes())]);
+        for format in [ReplayFormat::Modern, ReplayFormat::Modern121] {
+            for section in [raw_section(&names), compressed_section(&names)] {
+                let (bytes, _) = synthetic_names_replay_for_format(&section, format);
+                let mut replay = Replay::new(Cursor::new(bytes)).unwrap();
+                assert_eq!(replay.format(), format);
+                assert_eq!(replay.slots()[0].name, "玩家");
+                assert_eq!(replay.slots()[1].name, "한국선수");
+                assert_eq!(
+                    replay
+                        .read_raw_section(ReplaySection::Custom(*b"TEST"))
+                        .unwrap(),
+                    Some(b"yes".to_vec())
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn unreadable_extended_names_preserve_header() {
+        struct UnreadableNames {
+            inner: Cursor<Vec<u8>>,
+            names_payload: std::ops::Range<u64>,
+        }
+        impl Read for UnreadableNames {
+            fn read(&mut self, output: &mut [u8]) -> std::io::Result<usize> {
+                if self.names_payload.contains(&self.inner.position()) {
+                    return Err(std::io::Error::other("names payload is unreadable"));
+                }
+                self.inner.read(output)
+            }
+        }
+        impl Seek for UnreadableNames {
+            fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> {
+                self.inner.seek(position)
+            }
+        }
+        let names = extended_names(&[(0, b"replacement")]);
+        let (bytes, _) = synthetic_names_replay(&raw_section(&names));
+        let modern_start = u32::from_le_bytes(bytes[16..20].try_into().unwrap()) as u64;
+        let reader = UnreadableNames {
+            inner: Cursor::new(bytes),
+            names_payload: modern_start - SIZE_PLAYER_NAMES as u64..modern_start,
+        };
+        let mut replay = Replay::new(reader).unwrap();
+        assert_eq!(replay.slots()[0].name, "u");
+        assert_eq!(
+            replay
+                .read_raw_section(ReplaySection::Custom(*b"TEST"))
+                .unwrap(),
+            Some(b"yes".to_vec())
+        );
+    }
+
+    #[test]
+    fn modern_constructor_skips_command_and_map_payloads() {
+        struct PayloadGuard {
+            inner: Cursor<Vec<u8>>,
+            forbidden: [std::ops::Range<u64>; 2],
+        }
+        impl Read for PayloadGuard {
+            fn read(&mut self, output: &mut [u8]) -> std::io::Result<usize> {
+                let start = self.inner.position();
+                let end = start + output.len() as u64;
+                assert!(
+                    self.forbidden
+                        .iter()
+                        .all(|range| end <= range.start || start >= range.end)
+                );
+                self.inner.read(output)
+            }
+        }
+        impl Seek for PayloadGuard {
+            fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> {
+                self.inner.seek(position)
+            }
+        }
+        let names = extended_names(&[(0, b"replacement")]);
+        let (bytes, forbidden) = synthetic_names_replay(&raw_section(&names));
+        let replay = Replay::new(PayloadGuard {
+            inner: Cursor::new(bytes),
+            forbidden,
+        })
+        .unwrap();
+        assert_eq!(replay.slots()[0].name, "replacement");
+    }
 
     #[test]
     fn test_replay_format_invalid() {
@@ -1464,8 +1823,7 @@ mod tests {
         let mut cursor = Cursor::new(SCR_121);
         let mut replay = Replay::new(&mut cursor).unwrap();
 
-        assert!(replay.pending_legacy_walk.is_some());
-        assert_eq!(replay.section_offsets.get(&ReplaySection::Commands), None);
+        assert!(replay.pending_legacy_walk.is_none());
         replay.ensure_legacy_sections_indexed().unwrap();
         assert!(replay.pending_legacy_walk.is_none());
 

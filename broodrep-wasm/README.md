@@ -80,6 +80,10 @@ bytes before returning.
 const { format, header, slots } = parseReplayMetadata(replayData)
 ```
 
+For SC:R replays, player names use the extended UTF-8 names section when it is available. This
+preserves names such as Chinese player names that the older header fields may store as `???`.
+Missing or malformed extended names fall back to the header names.
+
 ### Compact command analysis: specialized methods
 
 If you need a summary rather than command contents, keep the work in WASM. These methods scan the

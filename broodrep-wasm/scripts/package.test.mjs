@@ -9,6 +9,9 @@ import * as esm from '@shieldbattery/broodrep'
 const require = createRequire(import.meta.url)
 const commonjs = require('@shieldbattery/broodrep')
 const fixture = readFileSync(new URL('../../broodrep/testdata/sb_data.rep', import.meta.url))
+const chineseFixture = readFileSync(
+  new URL('../../broodrep/testdata/chinese_player_names.rep', import.meta.url),
+)
 
 test('npm includes both WASM runtimes and their declarations in the published package', () => {
   const [packed] = JSON.parse(execSync('npm pack --dry-run --ignore-scripts --json', {
@@ -26,6 +29,23 @@ test('npm includes both WASM runtimes and their declarations in the published pa
 // Exercise package exports, not direct paths into pkg-node: both consumer entry points must work
 // without an explicit initialization call after wasm-pack generates the published artifacts.
 for (const [name, api] of [['ES modules', esm], ['CommonJS', commonjs]]) {
+  test(`${name} exposes extended Chinese player names in both metadata APIs`, () => {
+    const expected = ['123', '66', '电死你', '龙池', '白匪斩', '星际争霸']
+    const metadata = api.parseReplayMetadata(chineseFixture)
+    assert.deepEqual(metadata.slots.slice(0, 6).map(player => player.name), expected)
+    const replay = api.parseReplay(chineseFixture)
+    try {
+      assert.deepEqual(replay.players().map(player => player.name), expected)
+      assert.deepEqual(replay.slots(), metadata.slots)
+      assert.equal(replay.hostPlayer().name, '白匪斩')
+      assert.equal(replay.header.title, '[KK]白匪斩')
+      const messages = replay.queryCommands({ includeKinds: ['chat'] })
+      assert.ok(messages.some(command => command.command.message === '去骚扰z'))
+    } finally {
+      replay.free()
+    }
+  })
+
   test(`${name} can parse a replay through the package entry point`, () => {
     const metadata = api.parseReplayMetadata(fixture)
     const replay = api.parseReplay(fixture)

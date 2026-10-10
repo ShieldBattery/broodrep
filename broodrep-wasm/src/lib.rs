@@ -432,7 +432,7 @@ pub enum ReplaySection {
     Commands,
     /// CHK map data
     MapData,
-    /// Longer strings for player names (that also seem to always be utf-8, so safer to decode)
+    /// Extended UTF-8 player names, also applied to player metadata when available.
     PlayerNames,
     /// Building/unit skin settings for players
     Skins,
@@ -1350,8 +1350,8 @@ fn duration_minutes(replay: &broodrep::Replay<Cursor<Vec<u8>>>) -> f64 {
     (replay.game_speed().time_per_step() * replay.frames()).as_secs_f64() / 60.0
 }
 
-/// A parsed StarCraft replay. Only the header will be parsed eagerly, other sections may be
-/// processed on demand.
+/// A parsed StarCraft replay. The header and available extended player names are parsed eagerly;
+/// other sections are processed on demand.
 ///
 /// Retrieving individual fields may be unexpectedly expensive, so it's recommended to store/reuse
 /// their values instead of repeatedly accessing them.
@@ -1824,6 +1824,8 @@ mod tests {
     const SCR_EMPTY_COMMANDS_REPLAY: &[u8] =
         include_bytes!("../../broodrep/testdata/scr_empty_commands.rep");
     const LONG_HUNTERS_REPLAY: &[u8] = include_bytes!("../../broodrep/testdata/long_hunters.rep");
+    const CHINESE_PLAYER_NAMES_REPLAY: &[u8] =
+        include_bytes!("../../broodrep/testdata/chinese_player_names.rep");
 
     #[wasm_bindgen_test]
     fn test_parse_legacy_replay() {
@@ -1852,6 +1854,41 @@ mod tests {
         assert_eq!(header.engine, Engine::BroodWar);
         assert_eq!(header.frames, 715);
         assert_eq!(header.title, "u");
+    }
+
+    #[wasm_bindgen_test]
+    fn test_chinese_player_names_in_replay_and_metadata() {
+        let expected = ["123", "66", "电死你", "龙池", "白匪斩", "星际争霸"];
+        let metadata = parse_replay_metadata(Uint8Array::from(CHINESE_PLAYER_NAMES_REPLAY), None)
+            .unwrap()
+            .to_rust()
+            .unwrap();
+        assert_eq!(
+            metadata.slots[..6]
+                .iter()
+                .map(|player| player.name.as_str())
+                .collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(metadata.header.host_name, "白匪斩");
+
+        let replay = parse_replay(Uint8Array::from(CHINESE_PLAYER_NAMES_REPLAY), None).unwrap();
+        let players = replay.players().unwrap();
+        let names = players
+            .iter()
+            .map(|player| player.to_rust().unwrap().name)
+            .collect::<Vec<_>>();
+        assert_eq!(names, expected);
+        assert_eq!(
+            replay
+                .host_player()
+                .unwrap()
+                .unwrap()
+                .to_rust()
+                .unwrap()
+                .name,
+            "白匪斩"
+        );
     }
 
     #[wasm_bindgen_test]
