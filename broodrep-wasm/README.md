@@ -292,6 +292,7 @@ interface ShieldBatteryData {
   gameId: string // Game UUID on ShieldBattery
   userIds: [number, number, number, number, number, number, number, number] // ShieldBattery user IDs
   gameLogicVersion: number | undefined // Game logic version (if available)
+  disabledLogicFixes: number | undefined // Bitmask of game logic fixes turned off (if available)
 }
 ```
 
@@ -442,6 +443,9 @@ try {
 - **`starcraftExeBuild`**: Build number of the StarCraft executable used
 - **`shieldbatteryVersion`**: Version string of the ShieldBattery client
 - **`gameLogicVersion`**: Version of game logic modifications (if available)
+- **`disabledLogicFixes`**: Bitmask of game logic fixes turned off for this game, e.g. by a lobby
+  that wanted replays to play back correctly without ShieldBattery (if available; older replays had
+  every fix of their `gameLogicVersion` turned on)
 - **`userIds`**: Array of ShieldBattery user IDs corresponding to players
 - **`teamGameMainPlayers`**: Identifies main players in team games
 - **`startingRaces`**: Original race selection for each player slot (before randomization)

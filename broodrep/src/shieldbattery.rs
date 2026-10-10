@@ -10,7 +10,7 @@ use crate::Race;
 
 /// Number of bytes currently understood by [`parse_shieldbattery_section`]. Later section format
 /// versions may append fields; callers that only need the typed data can safely read this prefix.
-pub(crate) const PARSED_PREFIX_SIZE: usize = 0x58;
+pub(crate) const PARSED_PREFIX_SIZE: usize = 0x5c;
 
 #[derive(Error, Debug)]
 pub enum ShieldBatteryDataError {
@@ -40,6 +40,11 @@ pub struct ShieldBatteryData {
     /// The version of ShieldBattery game logic modifications used to play the game. May not be
     /// present on older replays.
     pub game_logic_version: Option<u16>,
+    /// Bitmask of the ShieldBattery game logic fixes that were turned off for this game, e.g. by
+    /// a lobby that wanted replays to play back correctly without ShieldBattery. Bit meanings are
+    /// defined by `LogicFix` in ShieldBattery's game/src/replay.rs. Not present on older
+    /// replays, which had every fix of their `game_logic_version` turned on.
+    pub disabled_logic_fixes: Option<u32>,
 }
 
 pub fn parse_shieldbattery_section(
@@ -72,9 +77,13 @@ pub fn parse_shieldbattery_section(
         game_id,
         user_ids,
         game_logic_version: None,
+        disabled_logic_fixes: None,
     };
     if version >= 1 {
         parsed.game_logic_version = Some(data.read_u16::<LE>()?);
+    }
+    if version >= 2 {
+        parsed.disabled_logic_fixes = Some(data.read_u32::<LE>()?);
     }
 
     Ok(parsed)
@@ -99,5 +108,26 @@ mod tests {
 
         let parsed = parse_shieldbattery_section(&data).unwrap();
         assert_eq!(parsed.game_id, 0x12345678_9abc_def0_1234_56789abcdef0);
+        assert_eq!(parsed.disabled_logic_fixes, None);
+    }
+
+    #[test]
+    fn format_2_reads_disabled_logic_fixes() {
+        let mut data = vec![0u8; 0x5c];
+        data[0x0..0x2].copy_from_slice(&2u16.to_le_bytes()); // format_version
+        data[0x56..0x58].copy_from_slice(&7u16.to_le_bytes()); // game_logic_version
+        data[0x58..0x5c].copy_from_slice(&0b11u32.to_le_bytes()); // disabled_logic_fixes
+
+        let parsed = parse_shieldbattery_section(&data).unwrap();
+        assert_eq!(parsed.game_logic_version, Some(7));
+        assert_eq!(parsed.disabled_logic_fixes, Some(0b11));
+    }
+
+    #[test]
+    fn format_2_missing_disabled_logic_fixes_is_an_error() {
+        let mut data = vec![0u8; 0x58];
+        data[0x0..0x2].copy_from_slice(&2u16.to_le_bytes()); // format_version
+
+        assert!(parse_shieldbattery_section(&data).is_err());
     }
 }

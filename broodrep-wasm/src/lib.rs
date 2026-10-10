@@ -491,6 +491,7 @@ pub struct ShieldBatteryData {
     pub game_id: Uuid,
     pub user_ids: [u32; 8],
     pub game_logic_version: Option<u16>,
+    pub disabled_logic_fixes: Option<u32>,
 }
 
 impl From<broodrep::ShieldBatteryData> for ShieldBatteryData {
@@ -503,6 +504,7 @@ impl From<broodrep::ShieldBatteryData> for ShieldBatteryData {
             game_id: Uuid::from_u128(data.game_id),
             user_ids: data.user_ids,
             game_logic_version: data.game_logic_version,
+            disabled_logic_fixes: data.disabled_logic_fixes,
         }
     }
 }
