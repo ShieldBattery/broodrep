@@ -299,6 +299,7 @@ interface ShieldBatteryData {
   userIds: [number, number, number, number, number, number, number, number] // ShieldBattery user IDs
   gameLogicVersion: number | undefined // Game logic version (if available)
   disabledLogicFixes: number | undefined // Bitmask of game logic fixes turned off (if available)
+  randomPicks: [boolean, boolean, boolean, boolean, boolean, boolean, boolean, boolean] | undefined // Which players picked Random (if available)
 }
 ```
 
@@ -432,9 +433,12 @@ try {
       console.log('Game Logic Version:', shieldBatteryData.gameLogicVersion)
     }
 
-    const activeUserIds = shieldBatteryData.userIds.filter(id => id !== 0)
-    console.log('User IDs:', activeUserIds)
-    console.log('Starting Races:', shieldBatteryData.startingRaces)
+    // Per-player fields are indexed by each player's slotId
+    for (const player of replay.players()) {
+      const userId = shieldBatteryData.userIds[player.slotId]
+      const pickedRandom = shieldBatteryData.randomPicks?.[player.slotId]
+      console.log(player.name, { userId, pickedRandom, race: player.race })
+    }
   } else {
     console.log('No ShieldBattery data (normal for non-ShieldBattery replays)')
   }
@@ -452,7 +456,10 @@ try {
 - **`disabledLogicFixes`**: Bitmask of game logic fixes turned off for this game, e.g. by a lobby
   that wanted replays to play back correctly without ShieldBattery (if available; older replays had
   every fix of their `gameLogicVersion` turned on)
-- **`userIds`**: Array of ShieldBattery user IDs corresponding to players
+- **`randomPicks`**: Whether each player picked Random in the lobby, indexed by the player's
+  `slotId` like `userIds` (the race they were given is the player's `race`) (if available)
+- **`userIds`**: ShieldBattery user IDs of the players, indexed by each player's `slotId` (`0` for
+  players without one, e.g. computers)
 - **`teamGameMainPlayers`**: Identifies main players in team games
 - **`startingRaces`**: Original race selection for each player slot (before randomization)
 

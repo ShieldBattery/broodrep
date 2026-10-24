@@ -12,6 +12,9 @@ const fixture = readFileSync(new URL('../../broodrep/testdata/sb_data.rep', impo
 const chineseFixture = readFileSync(
   new URL('../../broodrep/testdata/chinese_player_names.rep', import.meta.url),
 )
+const randomPicksFixture = readFileSync(
+  new URL('../../broodrep/testdata/sb_random_picks.rep', import.meta.url),
+)
 
 test('npm includes both WASM runtimes and their declarations in the published package', () => {
   const [packed] = JSON.parse(execSync('npm pack --dry-run --ignore-scripts --json', {
@@ -56,6 +59,25 @@ for (const [name, api] of [['ES modules', esm], ['CommonJS', commonjs]]) {
       const sb = replay.getShieldBatterySection()
       assert.equal(sb.gameId, '019878ca-6a88-7ebb-9b93-20d6e6bd892a')
       assert.equal(sb.disabledLogicFixes, undefined)
+      assert.equal(sb.randomPicks, undefined)
+    } finally {
+      replay.free()
+    }
+  })
+
+  test(`${name} indexes ShieldBattery player data by slotId`, () => {
+    const replay = api.parseReplay(randomPicksFixture)
+    try {
+      const sb = replay.getShieldBatterySection()
+      const lookups = replay.players().map(player => [
+        player.name,
+        sb.userIds[player.slotId],
+        sb.randomPicks?.[player.slotId],
+      ])
+      assert.deepEqual(lookups, [
+        ['Delta Squadron', 0, true],
+        ['claude-1', 25, true],
+      ])
     } finally {
       replay.free()
     }

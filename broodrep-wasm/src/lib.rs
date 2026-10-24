@@ -477,6 +477,7 @@ pub struct ShieldBatteryData {
     pub user_ids: [u32; 8],
     pub game_logic_version: Option<u16>,
     pub disabled_logic_fixes: Option<u32>,
+    pub random_picks: Option<[bool; 8]>,
 }
 
 impl From<broodrep::ShieldBatteryData> for ShieldBatteryData {
@@ -490,6 +491,7 @@ impl From<broodrep::ShieldBatteryData> for ShieldBatteryData {
             user_ids: data.user_ids,
             game_logic_version: data.game_logic_version,
             disabled_logic_fixes: data.disabled_logic_fixes,
+            random_picks: data.random_picks,
         }
     }
 }
@@ -1826,6 +1828,8 @@ mod tests {
     const LONG_HUNTERS_REPLAY: &[u8] = include_bytes!("../../broodrep/testdata/long_hunters.rep");
     const CHINESE_PLAYER_NAMES_REPLAY: &[u8] =
         include_bytes!("../../broodrep/testdata/chinese_player_names.rep");
+    const SB_RANDOM_PICKS_REPLAY: &[u8] =
+        include_bytes!("../../broodrep/testdata/sb_random_picks.rep");
 
     #[wasm_bindgen_test]
     fn test_parse_legacy_replay() {
@@ -1929,6 +1933,48 @@ mod tests {
         let old_js = to_ts(&ShieldBatteryData::from(old)).unwrap().js_value();
         assert!(
             js_sys::Reflect::get(&old_js, &JsValue::from_str("disabledLogicFixes"))
+                .unwrap()
+                .is_undefined()
+        );
+    }
+
+    #[wasm_bindgen_test]
+    fn test_shieldbattery_random_picks_replay() {
+        let data = Uint8Array::from(SB_RANDOM_PICKS_REPLAY);
+        let mut replay = parse_replay(data, None).unwrap();
+
+        let sb = replay
+            .get_shieldbattery_section()
+            .unwrap()
+            .unwrap()
+            .to_rust()
+            .unwrap();
+        assert_eq!(
+            sb.random_picks,
+            Some([false, true, false, true, false, false, false, false])
+        );
+    }
+
+    #[wasm_bindgen_test]
+    fn test_shieldbattery_v3_random_picks() {
+        let mut section = vec![0u8; 0x5d];
+        section[..2].copy_from_slice(&3u16.to_le_bytes());
+        section[0x5c] = 0b1000_0001;
+        let data = broodrep::shieldbattery::parse_shieldbattery_section(&section).unwrap();
+        let js = to_ts(&ShieldBatteryData::from(data)).unwrap().js_value();
+        let picks = js_sys::Array::from(
+            &js_sys::Reflect::get(&js, &JsValue::from_str("randomPicks")).unwrap(),
+        );
+        assert_eq!(
+            picks.iter().map(|v| v.as_bool()).collect::<Vec<_>>(),
+            [true, false, false, false, false, false, false, true].map(Some)
+        );
+
+        section[..2].copy_from_slice(&2u16.to_le_bytes());
+        let old = broodrep::shieldbattery::parse_shieldbattery_section(&section).unwrap();
+        let old_js = to_ts(&ShieldBatteryData::from(old)).unwrap().js_value();
+        assert!(
+            js_sys::Reflect::get(&old_js, &JsValue::from_str("randomPicks"))
                 .unwrap()
                 .is_undefined()
         );

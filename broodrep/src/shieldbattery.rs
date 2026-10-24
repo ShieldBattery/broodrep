@@ -6,11 +6,11 @@ use std::{
 use byteorder::{BigEndian as BE, LittleEndian as LE, ReadBytesExt as _};
 use thiserror::Error;
 
-use crate::Race;
+use crate::{Player, Race};
 
 /// Number of bytes currently understood by [`parse_shieldbattery_section`]. Later section format
 /// versions may append fields; callers that only need the typed data can safely read this prefix.
-pub(crate) const PARSED_PREFIX_SIZE: usize = 0x5c;
+pub(crate) const PARSED_PREFIX_SIZE: usize = 0x5d;
 
 #[derive(Error, Debug)]
 pub enum ShieldBatteryDataError {
@@ -35,7 +35,8 @@ pub struct ShieldBatteryData {
     /// `uuid::Uuid::from_bytes(game_id.to_be_bytes())` will reconstruct it directly.
     pub game_id: u128,
     /// The ShieldBattery user IDs of the players ingame, in the same order as the players in the
-    /// replay header.
+    /// replay header. Slots without a ShieldBattery user (e.g. computers) are `0`. See
+    /// [`user_id`](Self::user_id) to look up a [`Player`]'s.
     pub user_ids: [u32; 8],
     /// The version of ShieldBattery game logic modifications used to play the game. May not be
     /// present on older replays.
@@ -45,6 +46,34 @@ pub struct ShieldBatteryData {
     /// defined by `LogicFix` in ShieldBattery's game/src/replay.rs. Not present on older
     /// replays, which had every fix of their `game_logic_version` turned on.
     pub disabled_logic_fixes: Option<u32>,
+    /// Whether each player picked Random in the lobby, in the same order as
+    /// [`user_ids`](Self::user_ids). The race they were given is the [`race`](crate::Player::race)
+    /// of the matching replay header slot. See [`picked_random`](Self::picked_random) to look up a
+    /// [`Player`]'s. Not present on older replays.
+    pub random_picks: Option<[bool; 8]>,
+}
+
+impl ShieldBatteryData {
+    /// Returns the ShieldBattery user ID of `player`, or `None` if they don't have one (e.g. a
+    /// computer or an observer).
+    pub fn user_id(&self, player: &Player) -> Option<u32> {
+        self.user_ids
+            .get(player_index(player)?)
+            .copied()
+            .filter(|&id| id != 0)
+    }
+
+    /// Returns whether `player` picked Random in the lobby, or `None` if the replay predates
+    /// ShieldBattery recording this or `player` isn't in the game (e.g. an observer).
+    pub fn picked_random(&self, player: &Player) -> Option<bool> {
+        self.random_picks?.get(player_index(player)?).copied()
+    }
+}
+
+/// The index of `player` in the per-player arrays of [`ShieldBatteryData`]. These follow the
+/// replay header's order, and a player's position there is also their [`Player::slot_id`].
+fn player_index(player: &Player) -> Option<usize> {
+    (!player.is_observer()).then_some(usize::from(player.slot_id))
 }
 
 pub fn parse_shieldbattery_section(
@@ -78,12 +107,18 @@ pub fn parse_shieldbattery_section(
         user_ids,
         game_logic_version: None,
         disabled_logic_fixes: None,
+        random_picks: None,
     };
     if version >= 1 {
         parsed.game_logic_version = Some(data.read_u16::<LE>()?);
     }
     if version >= 2 {
         parsed.disabled_logic_fixes = Some(data.read_u32::<LE>()?);
+    }
+    if version >= 3 {
+        // Stored as a bitmask, `1 << player_id` for each player that picked Random
+        let picks = data.read_u8()?;
+        parsed.random_picks = Some(std::array::from_fn(|i| picks & (1 << i) != 0));
     }
 
     Ok(parsed)
@@ -129,5 +164,52 @@ mod tests {
         data[0x0..0x2].copy_from_slice(&2u16.to_le_bytes()); // format_version
 
         assert!(parse_shieldbattery_section(&data).is_err());
+    }
+
+    #[test]
+    fn format_3_reads_random_picks() {
+        let mut data = vec![0u8; 0x5d];
+        data[0x0..0x2].copy_from_slice(&3u16.to_le_bytes()); // format_version
+        data[0x58..0x5c].copy_from_slice(&0b1u32.to_le_bytes()); // disabled_logic_fixes
+        data[0x5c] = 0b1000_0101; // random_picks
+
+        let parsed = parse_shieldbattery_section(&data).unwrap();
+        assert_eq!(parsed.disabled_logic_fixes, Some(0b1));
+        assert_eq!(
+            parsed.random_picks,
+            Some([true, false, true, false, false, false, false, true])
+        );
+        // A format 3 section too short to hold the picks is malformed, not "nobody picked Random"
+        assert!(parse_shieldbattery_section(&data[..0x5c]).is_err());
+
+        data[0x0..0x2].copy_from_slice(&2u16.to_le_bytes());
+        let parsed = parse_shieldbattery_section(&data).unwrap();
+        assert_eq!(parsed.random_picks, None);
+    }
+
+    #[test]
+    fn player_lookups() {
+        let mut data = vec![0u8; 0x5d];
+        data[0x0..0x2].copy_from_slice(&3u16.to_le_bytes()); // format_version
+        data[0x3a..0x3e].copy_from_slice(&25u32.to_le_bytes()); // user_ids[1]
+        data[0x5c] = 0b0000_0010; // random_picks
+        let parsed = parse_shieldbattery_section(&data).unwrap();
+
+        let player = |slot_id, network_id| Player {
+            slot_id,
+            network_id,
+            player_type: crate::PlayerType::Human,
+            race: Race::Zerg,
+            team: 0,
+            name: "player".into(),
+        };
+        assert_eq!(parsed.user_id(&player(1, 0)), Some(25));
+        assert_eq!(parsed.picked_random(&player(1, 0)), Some(true));
+        assert_eq!(parsed.user_id(&player(0, 255)), None);
+        assert_eq!(parsed.picked_random(&player(0, 255)), Some(false));
+        // Observers aren't in the per-player arrays, whatever their slot ID
+        assert_eq!(parsed.user_id(&player(1, 128)), None);
+        assert_eq!(parsed.picked_random(&player(1, 128)), None);
+        assert_eq!(parsed.picked_random(&player(129, 128)), None);
     }
 }

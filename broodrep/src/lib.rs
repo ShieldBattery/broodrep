@@ -1377,6 +1377,7 @@ mod tests {
     const LEGACY_RAW_COMMANDS: &[u8] = include_bytes!("../testdata/legacy_raw_commands.rep");
     const LONG_HUNTERS: &[u8] = include_bytes!("../testdata/long_hunters.rep");
     const CHINESE_PLAYER_NAMES: &[u8] = include_bytes!("../testdata/chinese_player_names.rep");
+    const SB_RANDOM_PICKS: &[u8] = include_bytes!("../testdata/sb_random_picks.rep");
 
     fn raw_section(data: &[u8]) -> Vec<u8> {
         let mut section = Vec::new();
@@ -1907,6 +1908,46 @@ mod tests {
         assert_eq!(data.game_id, 0x019878ca_6a88_7ebb_9b93_20d6e6bd892a);
         assert_eq!(data.user_ids, [101, 112, 1, 113, 0, 0, 0, 0]);
         assert_eq!(data.game_logic_version, Some(3));
+    }
+
+    #[test]
+    fn shieldbattery_random_picks() {
+        let mut replay = Replay::new(Cursor::new(SB_RANDOM_PICKS)).unwrap();
+        let data = replay.get_shieldbattery_section().unwrap().unwrap();
+
+        assert_eq!(data.shieldbattery_version, "12.3.1");
+        assert_eq!(data.user_ids, [0, 0, 0, 25, 0, 0, 0, 0]);
+        assert_eq!(data.game_logic_version, Some(6));
+        assert_eq!(data.disabled_logic_fixes, Some(1));
+        // A computer in slot 1 and claude-1 in slot 3, both of whom picked Random
+        let picks = data.random_picks.unwrap();
+        assert_eq!(
+            picks,
+            [false, true, false, true, false, false, false, false]
+        );
+        let slots = replay.slots();
+        assert_eq!(slots[1].name, "Delta Squadron");
+        assert_eq!(slots[1].race, Race::Terran);
+        assert_eq!(slots[3].name, "claude-1");
+        assert_eq!(slots[3].race, Race::Zerg);
+
+        let lookups = replay
+            .players()
+            .map(|p| (p.name.as_str(), data.user_id(p), data.picked_random(p)))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            lookups,
+            [
+                ("Delta Squadron", None, Some(true)),
+                ("claude-1", Some(25), Some(true)),
+            ]
+        );
+
+        // Older formats don't record picks
+        let mut replay = Replay::new(Cursor::new(SB_DATA)).unwrap();
+        let data = replay.get_shieldbattery_section().unwrap().unwrap();
+        assert!(replay.players().all(|p| data.picked_random(p).is_none()));
+        assert!(replay.players().all(|p| data.user_id(p).is_some()));
     }
 
     #[test]
