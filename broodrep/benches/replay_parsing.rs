@@ -2,7 +2,10 @@ use std::{fs::File, hint::black_box, io::Cursor, ops::ControlFlow, path::Path};
 
 use broodrep::{
     Replay, ReplaySection, TextEncoding,
-    commands::{parse_commands, visit_commands},
+    commands::{
+        CommandParseConfig, parse_commands, parse_commands_with_config, visit_commands,
+        visit_commands_with_config,
+    },
 };
 use criterion::{BatchSize, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 
@@ -217,12 +220,14 @@ fn dense_keepalive_stream() -> Vec<u8> {
 
 fn parse_dense_keepalives(c: &mut Criterion) {
     let data = dense_keepalive_stream();
+    // ~514k commands is over the default 250k command limit
+    let config = CommandParseConfig::unlimited();
     let mut group = c.benchmark_group("parse_commands");
     group.throughput(Throughput::Bytes(data.len() as u64));
     group.bench_function("dense_keepalive_1_mib", |b| {
         b.iter(|| {
             black_box(
-                parse_commands(black_box(&data), TextEncoding::Utf8)
+                parse_commands_with_config(black_box(&data), TextEncoding::Utf8, config)
                     .expect("generated commands are valid"),
             )
         });
@@ -230,11 +235,16 @@ fn parse_dense_keepalives(c: &mut Criterion) {
     group.bench_function("visit_dense_keepalive_1_mib", |b| {
         b.iter(|| {
             let mut count = 0usize;
-            let outcome = visit_commands(black_box(&data), TextEncoding::Utf8, |command| {
-                black_box(command);
-                count += 1;
-                ControlFlow::Continue(())
-            })
+            let outcome = visit_commands_with_config(
+                black_box(&data),
+                TextEncoding::Utf8,
+                config,
+                |command| {
+                    black_box(command);
+                    count += 1;
+                    ControlFlow::Continue(())
+                },
+            )
             .expect("generated commands are valid");
             black_box((outcome, count))
         });
